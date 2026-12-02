@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BetterMe – Habit &amp; Goal Tracker</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <h1>BetterMe</h1>
+    <button id="themeBtn" class="icon-btn" aria-label="Switch between light and dark mode">◐</button>
+  </header>
+
+  <main>
+    <!-- Dashboard -->
+    <section class="card hero" aria-labelledby="greeting">
+      <p id="dateText" class="muted"></p>
+      <h2 id="greeting"></h2>
+      <div class="hero-row">
+        <span class="pct" id="dayPct">0%</span>
+        <p id="dayText" class="muted"></p>
+      </div>
+      <div class="bar big"><span id="dayBar"></span></div>
+      <div class="stats">
+        <div><b id="statStreak">0</b><span>Top streak (days)</span></div>
+        <div><b id="statWeek">0%</b><span>This week</span></div>
+        <div><b id="statGoals">0/0</b><span>Goals complete</span></div>
+      </div>
+    </section>
+
+    <div class="cols">
+      <!-- Habits -->
+      <section class="card" aria-labelledby="habitsTitle">
+        <h2 id="habitsTitle">Daily habits</h2>
+        <form id="habitForm" class="inline">
+          <label class="sr" for="habitName">Habit name</label>
+          <input id="habitName" maxlength="60" placeholder="e.g. Drink 2L of water" required>
+          <button class="btn" id="habitBtn">Add habit</button>
+          <button type="button" class="btn ghost" id="habitCancel" hidden>Cancel</button>
+        </form>
+        <ul id="habitList" class="list"></ul>
+      </section>
+
+      <!-- Goals -->
+      <section class="card" aria-labelledby="goalsTitle">
+        <h2 id="goalsTitle">Goals</h2>
+        <form id="goalForm" class="stack">
+          <input id="goalTitle" maxlength="80" placeholder="Goal, e.g. Run a 10K" aria-label="Goal title" required>
+          <div class="two">
+            <input id="goalCat" list="cats" maxlength="30" placeholder="Category (type your own)" aria-label="Category" required>
+            <datalist id="cats"></datalist>
+            <input id="goalDate" type="date" aria-label="Deadline" required>
+          </div>
+          <div class="inline">
+            <button class="btn" id="goalBtn">Add goal</button>
+            <button type="button" class="btn ghost" id="goalCancel" hidden>Cancel</button>
+          </div>
+        </form>
+        <ul id="goalList" class="list"></ul>
+      </section>
+    </div>
+  </main>
+
+  <script src="script.js"></script>
+</body>
+</html>
