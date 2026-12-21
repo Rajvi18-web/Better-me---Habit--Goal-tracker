@@ -3,65 +3,102 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>BetterMe – Habit &amp; Goal Tracker</title>
+  <title>BetterMe – Habit & Goal Tracker</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="top">
-    <h1>BetterMe</h1>
-    <button id="themeBtn" class="icon-btn" aria-label="Switch between light and dark mode">◐</button>
+    <h1>🌿 BetterMe</h1>
+    <div class="top-actions">
+      <button id="logoutBtn" class="btn ghost" hidden>Log out</button>
+      <button id="themeBtn" class="icon-btn" aria-label="Toggle dark mode" hidden>🌙</button>
+    </div>
   </header>
 
-  <main>
+  <p id="notice" class="notice" role="alert" hidden></p>
+
+  <!-- Login / sign up -->
+  <section id="authView" class="card auth" hidden>
+    <form id="authForm">
+      <h2 id="authTitle">Log in</h2>
+      <label>Email <input id="authEmail" type="email" required maxlength="254" autocomplete="username"></label>
+      <label>Password <input id="authPassword" type="password" required minlength="8" maxlength="200" autocomplete="current-password"></label>
+      <button class="btn" id="authSubmit">Log in</button>
+      <button type="button" class="link" id="authSwitch">New here? Create an account</button>
+    </form>
+  </section>
+
+  <main id="appView" hidden>
     <!-- Dashboard -->
-    <section class="card hero" aria-labelledby="greeting">
-      <p id="dateText" class="muted"></p>
+    <section class="card hero">
+      <p id="dateLabel" class="muted"></p>
       <h2 id="greeting"></h2>
-      <div class="hero-row">
-        <span class="pct" id="dayPct">0%</span>
-        <p id="dayText" class="muted"></p>
+      <div class="pct-row">
+        <div class="bar big"><span id="dayBar"></span></div>
+        <strong id="dayPct">0%</strong>
       </div>
-      <div class="bar big"><span id="dayBar"></span></div>
-      <div class="stats">
-        <div><b id="statStreak">0</b><span>Top streak (days)</span></div>
-        <div><b id="statWeek">0%</b><span>This week</span></div>
-        <div><b id="statGoals">0/0</b><span>Goals complete</span></div>
-      </div>
+      <p id="daySub" class="muted"></p>
     </section>
 
-    <div class="cols">
-      <!-- Habits -->
-      <section class="card" aria-labelledby="habitsTitle">
-        <h2 id="habitsTitle">Daily habits</h2>
-        <form id="habitForm" class="inline">
-          <label class="sr" for="habitName">Habit name</label>
-          <input id="habitName" maxlength="60" placeholder="e.g. Drink 2L of water" required>
-          <button class="btn" id="habitBtn">Add habit</button>
-          <button type="button" class="btn ghost" id="habitCancel" hidden>Cancel</button>
-        </form>
-        <ul id="habitList" class="list"></ul>
-      </section>
+    <section class="stats">
+      <div class="card stat"><small>Best streak</small><strong id="statStreak">0</strong></div>
+      <div class="card stat"><small>This week</small><strong id="statWeek">0</strong></div>
+      <div class="card stat"><small>Active goals</small><strong id="statGoals">0</strong></div>
+    </section>
 
-      <!-- Goals -->
-      <section class="card" aria-labelledby="goalsTitle">
-        <h2 id="goalsTitle">Goals</h2>
-        <form id="goalForm" class="stack">
-          <input id="goalTitle" maxlength="80" placeholder="Goal, e.g. Run a 10K" aria-label="Goal title" required>
-          <div class="two">
-            <input id="goalCat" list="cats" maxlength="30" placeholder="Category (type your own)" aria-label="Category" required>
-            <datalist id="cats"></datalist>
-            <input id="goalDate" type="date" aria-label="Deadline" required>
-          </div>
-          <div class="inline">
-            <button class="btn" id="goalBtn">Add goal</button>
-            <button type="button" class="btn ghost" id="goalCancel" hidden>Cancel</button>
-          </div>
-        </form>
-        <ul id="goalList" class="list"></ul>
-      </section>
-    </div>
+    <!-- Habits -->
+    <section>
+      <div class="sec-head"><h3>Today's habits</h3><button id="addHabit" class="btn">+ Habit</button></div>
+      <div id="habitList"></div>
+    </section>
+
+    <!-- Goals -->
+    <section>
+      <div class="sec-head"><h3>Goals</h3><button id="addGoal" class="btn">+ Goal</button></div>
+      <div id="goalList"></div>
+    </section>
   </main>
 
+  <dialog id="habitDialog">
+    <form id="habitForm">
+      <h3 id="habitTitle">New habit</h3>
+      <label>Habit name <input id="habitName" required maxlength="50" placeholder="e.g. Drink water"></label>
+      <label>Weekly target
+        <select id="habitTarget">
+          <option value="1">1 day / week</option><option value="2">2 days / week</option>
+          <option value="3">3 days / week</option><option value="4">4 days / week</option>
+          <option value="5">5 days / week</option><option value="6">6 days / week</option>
+          <option value="7" selected>Every day</option>
+        </select>
+      </label>
+      <div class="form-actions">
+        <button type="button" class="btn ghost" data-close>Cancel</button>
+        <button class="btn">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="goalDialog">
+    <form id="goalForm">
+      <h3 id="goalTitleHead">New goal</h3>
+      <label>Goal <input id="goalTitle" required maxlength="80" placeholder="e.g. Run a 10K"></label>
+      <label>Category
+        <select id="goalCategory">
+          <option>Health</option><option>Career</option><option>Learning</option>
+          <option>Finance</option><option>Personal</option>
+        </select>
+      </label>
+      <label>Deadline <input id="goalDeadline" type="date" required></label>
+      <div class="form-actions">
+        <button type="button" class="btn ghost" data-close>Cancel</button>
+        <button class="btn">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js"
+          integrity="sha384-FwcSWLQVADltHPNUvAcFYVAWQOxfo21+ooyn1d4/w2k41CctUzs4Fn9o3nO11RE7" crossorigin="anonymous"></script>
+  <script src="config.js"></script>
   <script src="script.js"></script>
 </body>
 </html>

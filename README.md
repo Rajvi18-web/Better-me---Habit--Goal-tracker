@@ -1,34 +1,41 @@
-# BetterMe – Habit & Goal Tracker
+# 🌿 BetterMe – Habit & Goal Tracker
 
-A minimal habit and goal tracker built with HTML, CSS and vanilla JavaScript. No backend, no frameworks, no APIs. All data stays in your browser via `localStorage`.
+A habit and goal tracker with accounts. Your data is saved in an online database, so it shows up on every browser and phone you log in from.
 
 ## Features
 
-- Dashboard with today's completion percentage, top streak, weekly completion and goals completed
-- Add, edit and delete daily habits; tick them off each day (or fix a day earlier this week)
-- Streak counter and Monday to Sunday weekly view per habit
-- Goals with your own categories, deadlines and 0–100% progress
-- Light and dark mode, responsive on desktop and mobile
+- Sign up and log in; each person's data is private
+- Dashboard with daily completion percentage
+- Add / edit / delete habits, tick them off daily
+- Streaks and weekly progress (with optional weekly target)
+- Goals with categories, deadlines and 0–100% progress
+- Changes from other devices appear within about 10 seconds
+- Dark mode, responsive layout
+
+## How it fits together
+
+| Part | Where |
+| --- | --- |
+| Front end | `index.html`, `style.css`, `script.js`, hosted on GitHub Pages |
+| Back end (login + data API) | [Supabase](https://supabase.com), connected through `config.js` |
+| Database (Postgres) | Supabase; tables and security rules in `supabase/schema.sql` |
+
+The key in `config.js` is meant to be public. Security comes from the Row Level Security rules in `supabase/schema.sql`, which let each logged-in person read and change only their own rows. Never put the secret or `service_role` key in this project.
+
+## Set up your own copy
+
+1. Create a free project at supabase.com.
+2. In **SQL Editor**, paste all of `supabase/schema.sql` and click **Run**.
+3. In **Authentication → Sign In / Providers → Email**, turn off **Confirm email** (or keep it on and set **Authentication → URL Configuration → Site URL** to your site's address).
+4. Put your **Project URL** and **publishable key** in `config.js`.
+5. Push to GitHub. In **Settings → Pages**, choose Source: `main` branch, `/ (root)`.
 
 ## Run locally
 
-Open `index.html` in a browser. No build step is needed.
+Serve the folder with any static server, for example the VS Code Live Server extension, or:
 
-## Deploy to GitHub Pages
+```
+python3 -m http.server 8000
+```
 
-1. Push `index.html`, `style.css`, `script.js` and `README.md` to your repository's `main` branch.
-2. In the repository, go to **Settings → Pages**.
-3. Under **Build and deployment**, choose **Deploy from a branch**, select `main` and `/ (root)`, then Save.
-4. After a minute your site is live at `https://<your-username>.github.io/<repo-name>/`.
-
-## Project structure
-
-| File         | Purpose                                      |
-| ------------ | -------------------------------------------- |
-| `index.html` | Page structure                               |
-| `style.css`  | Colours, layout, dark mode, responsive rules |
-| `script.js`  | State, storage, rendering and events         |
-
-## Data
-
-Everything is saved in `localStorage` under the key `betterme:v1`. Clearing your browser data resets the app.
+Then open <http://localhost:8000>.

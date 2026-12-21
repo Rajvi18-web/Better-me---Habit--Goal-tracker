@@ -1,211 +1,287 @@
-'use strict';
+"use strict";
 
-/* ========== 1. Data (state) & storage ========== */
-const KEY = 'betterme:v1';
-let state = load();          // { habits: [], goals: [], theme: null }
-let editingHabit = null;     // id of the habit being edited (or null)
-let editingGoal = null;      // id of the goal being edited (or null)
+/* ============ 1. DATABASE CONNECTION (Supabase) ============ */
+// All data lives in the online database, so every device sees the same thing.
+const config = window.BETTERME_CONFIG || {};
+const configured = /^https:\/\//.test(config.supabaseUrl || "") && !/PASTE/.test(config.supabaseKey || "");
+const db = configured && window.supabase ? window.supabase.createClient(config.supabaseUrl, config.supabaseKey) : null;
 
-function load() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(KEY));
-    if (saved && Array.isArray(saved.habits) && Array.isArray(saved.goals)) return saved;
-  } catch (err) { /* corrupted or blocked storage: start fresh */ }
-  return { habits: [], goals: [], theme: null };
-}
-function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (err) { /* storage full or blocked */ }
-}
+let data = null; // null = logged out
+let latest = 0;  // number of the newest load, so a slow old reply can't overwrite newer data
 
-/* ========== 2. Helpers ========== */
-const $ = sel => document.querySelector(sel);
-const pad = n => String(n).padStart(2, '0');
-const dayKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; // "2026-12-02"
-const todayKey = () => dayKey(new Date());
-const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-const esc = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
-// The 7 days of the current week, Monday first
-function weekDays() {
-  const now = new Date();
-  const offset = (now.getDay() + 6) % 7;
-  return Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset + i);
-    return { key: dayKey(d), label: 'MTWTFSS'[i], future: dayKey(d) > todayKey() };
-  });
+// Supabase reports problems as { error } instead of throwing; turn them into readable errors.
+function check({ data: result, error }) {
+  if (!error) return result;
+  const msg = error.message || String(error);
+  throw new Error(/fetch|network/i.test(msg) ? "Can't reach the database. Check your internet connection." : msg);
 }
 
-// Consecutive completed days up to today (a missed today doesn't break the streak until tomorrow)
-function streak(habit) {
-  const d = new Date();
-  if (!habit.log[dayKey(d)]) d.setDate(d.getDate() - 1);
-  let count = 0;
-  while (habit.log[dayKey(d)]) { count++; d.setDate(d.getDate() - 1); }
-  return count;
+async function userId() {
+  const { data: { session } } = await db.auth.getSession();
+  return session && session.user.id;
 }
 
-/* ========== 3. Rendering ========== */
-function renderDashboard() {
-  const total = state.habits.length;
-  const done = state.habits.filter(h => h.log[todayKey()]).length;
-  const pct = total ? Math.round(done / total * 100) : 0;
-  const hour = new Date().getHours();
-
-  $('#dateText').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
-  $('#greeting').textContent = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
-  $('#dayPct').textContent = pct + '%';
-  $('#dayBar').style.width = pct + '%';
-  $('#dayText').textContent = total ? `${done} of ${total} habits done today` : 'Add a habit to get started';
-
-  // Weekly completion: ticks so far this week / ticks possible so far
-  const days = weekDays().filter(d => !d.future);
-  const possible = total * days.length;
-  const ticks = state.habits.reduce((n, h) => n + days.filter(d => h.log[d.key]).length, 0);
-  $('#statWeek').textContent = (possible ? Math.round(ticks / possible * 100) : 0) + '%';
-  $('#statStreak').textContent = Math.max(0, ...state.habits.map(streak));
-  $('#statGoals').textContent = `${state.goals.filter(g => g.progress >= 100).length}/${state.goals.length}`;
+// Every row of a table, fetched in pages (Supabase sends at most 1000 rows per request).
+async function allRows(table, columns, order) {
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    const page = check(await order(db.from(table).select(columns)).range(from, from + 999));
+    rows.push(...page);
+    if (page.length < 1000) return rows;
+  }
 }
 
-function renderHabits() {
-  const week = weekDays(), today = todayKey();
-  $('#habitList').innerHTML = state.habits.length ? state.habits.map(h => `
-    <li>
-      <div class="row">
-        <button class="check ${h.log[today] ? 'on' : ''}" data-act="toggle" data-id="${h.id}" data-day="${today}"
-          aria-label="Mark ${esc(h.name)} as done today">✓</button>
-        <div class="grow"><strong>${esc(h.name)}</strong><span class="muted">🔥 ${streak(h)} day streak</span></div>
-        <button class="link" data-act="edit-habit" data-id="${h.id}">Edit</button>
-        <button class="link danger" data-act="del-habit" data-id="${h.id}">Delete</button>
-      </div>
-      <div class="week">${week.map(d => `
-        <button class="dot ${h.log[d.key] ? 'on' : ''} ${d.key === today ? 'today' : ''}" data-act="toggle"
-          data-id="${h.id}" data-day="${d.key}" ${d.future ? 'disabled' : ''}>${d.label}</button>`).join('')}
-      </div>
-    </li>`).join('') : '<p class="empty">No habits yet. Add your first one above.</p>';
+async function load() {
+  if (!db) throw new Error(window.supabase ? "Setup needed: add your Supabase details to config.js." : "Can't load the database library. Check your internet connection.");
+  const mine = ++latest;
+  if (!await userId()) { if (mine === latest) data = null; return; }
+  const [habits, days, goals, settings] = await Promise.all([
+    allRows("habits", "id, name, target", q => q.order("id")),
+    allRows("habit_days", "habit_id, day", q => q.order("habit_id").order("day")),
+    allRows("goals", "id, title, category, deadline, progress", q => q.order("id")),
+    db.from("settings").select("theme").maybeSingle().then(check)
+  ]);
+  if (mine !== latest) return;
+  data = {
+    theme: settings ? settings.theme : "light",
+    habits: habits.map(h => ({ ...h, id: String(h.id), done: days.filter(d => d.habit_id === h.id).map(d => d.day) })),
+    goals: goals.map(g => ({ ...g, id: String(g.id) }))
+  };
 }
 
-function dueText(g) {
-  const due = new Date(g.deadline + 'T00:00:00');
-  const days = Math.round((due - new Date(todayKey() + 'T00:00:00')) / 864e5);
-  const date = due.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-  if (g.progress >= 100) return `Completed, due ${date}`;
-  if (days < 0) return `<span class="late">Overdue by ${-days} day${days === -1 ? '' : 's'}</span>`;
-  return days === 0 ? 'Due today' : `${days} day${days === 1 ? '' : 's'} left, due ${date}`;
+// Save a change, then reload so the screen shows exactly what is in the database.
+async function save(query) {
+  check(await query);
+  await load();
 }
 
-function renderGoals() {
-  const sorted = [...state.goals].sort((a, b) => a.deadline.localeCompare(b.deadline));
-  $('#goalList').innerHTML = sorted.length ? sorted.map(g => `
-    <li class="goal" data-id="${g.id}">
-      <div class="goal-head">
-        <div class="grow"><strong>${esc(g.title)}</strong><span><span class="chip">${esc(g.category)}</span></span></div>
-        <div><button class="link" data-act="edit-goal" data-id="${g.id}">Edit</button>
-        <button class="link danger" data-act="del-goal" data-id="${g.id}">Delete</button></div>
-      </div>
-      <div class="bar"><span style="width:${g.progress}%"></span></div>
-      <div class="goal-foot"><span class="due">${dueText(g)}</span><b class="gpct">${g.progress}%</b></div>
-      <input type="range" min="0" max="100" step="5" value="${g.progress}" data-act="progress" aria-label="Progress for ${esc(g.title)}">
-    </li>`).join('') : '<p class="empty">No goals yet. Set one with a deadline above.</p>';
+/* ============ 2. APP ACTIONS ============ */
+const dateKey = (d = new Date()) =>
+  new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const daysAgo = n => { const d = new Date(); d.setDate(d.getDate() - n); return dateKey(d); };
 
-  // Suggest categories the user has already created
-  const cats = [...new Set(state.goals.map(g => g.category))];
-  $('#cats').innerHTML = cats.map(c => `<option value="${esc(c)}">`).join('');
+const API = {
+  // Account
+  load,
+  async signup(email, password) {
+    const result = check(await db.auth.signUp({ email, password }));
+    if (!result.session) throw new Error("Account created! Check your email for the confirmation link, then log in.");
+    await load();
+  },
+  async login(email, password) {
+    check(await db.auth.signInWithPassword({ email, password }));
+    await load();
+  },
+  async logout() {
+    check(await db.auth.signOut());
+    await load();
+  },
+  async setTheme(theme) {
+    await save(db.from("settings").upsert({ user_id: await userId(), theme }));
+  },
+  // Habits
+  addHabit: (name, target) => save(db.from("habits").insert({ name, target: +target })),
+  updateHabit: (id, name, target) => save(db.from("habits").update({ name, target: +target }).eq("id", id)),
+  deleteHabit: id => save(db.from("habits").delete().eq("id", id)),
+  toggleHabit(id) {
+    const day = dateKey(), h = data.habits.find(h => h.id === id);
+    return save(h && h.done.includes(day)
+      ? db.from("habit_days").delete().eq("habit_id", id).eq("day", day)
+      : db.from("habit_days").upsert({ habit_id: +id, day }, { ignoreDuplicates: true }));
+  },
+  streak(h) {
+    let n = 0, i = h.done.includes(daysAgo(0)) ? 0 : 1; // today not done yet? streak stays alive
+    while (h.done.includes(daysAgo(i))) { n++; i++; }
+    return n;
+  },
+  weekDays() { // Monday → Sunday of the current week
+    const off = (new Date().getDay() + 6) % 7;
+    return [...Array(7)].map((_, i) => daysAgo(off - i));
+  },
+  weekCount(h) { return this.weekDays().filter(d => h.done.includes(d)).length; },
+  todayStats() {
+    const total = data.habits.length, done = data.habits.filter(h => h.done.includes(dateKey())).length;
+    return { total, done, pct: total ? Math.round(done / total * 100) : 0 };
+  },
+  // Goals
+  addGoal: (title, category, deadline) => save(db.from("goals").insert({ title, category, deadline })),
+  updateGoal: (id, title, category, deadline) => save(db.from("goals").update({ title, category, deadline }).eq("id", id)),
+  deleteGoal: id => save(db.from("goals").delete().eq("id", id)),
+  setProgress: (id, value) => save(db.from("goals").update({ progress: +value }).eq("id", id))
+};
+
+/* ============ 3. FRONTEND LAYER (UI) ============ */
+const $ = s => document.querySelector(s);
+const esc = s => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let editingId = null;
+let dragging = false; // true while a progress slider is being moved
+let signingUp = false;
+
+function notice(message) {
+  $("#notice").textContent = message || "";
+  $("#notice").hidden = !message;
+}
+// Runs an action, then redraws. Returns true if it worked; otherwise shows why not.
+async function attempt(action) {
+  let error;
+  try { await action(); } catch (e) { error = e; }
+  render();
+  notice(error && error.message);
+  return !error;
 }
 
-function render() { renderDashboard(); renderHabits(); renderGoals(); }
-
-/* ========== 4. Forms (add + edit) ========== */
-function resetHabitForm() {
-  editingHabit = null;
-  $('#habitForm').reset();
-  $('#habitBtn').textContent = 'Add habit';
-  $('#habitCancel').hidden = true;
+function habitCard(h) {
+  const checked = h.done.includes(dateKey());
+  const wk = API.weekCount(h), pct = Math.min(100, Math.round(wk / h.target * 100));
+  const dots = API.weekDays().map((d, i) =>
+    `<i class="dot ${h.done.includes(d) ? "on" : ""} ${d === dateKey() ? "today" : ""}">${"MTWTFSS"[i]}</i>`).join("");
+  return `<article class="card habit ${checked ? "done" : ""}">
+    <button class="check" data-act="toggle" data-id="${h.id}" aria-label="Toggle complete">${checked ? "✓" : ""}</button>
+    <div class="grow"><h4>${esc(h.name)}</h4><div class="dots">${dots}</div>
+      <div class="bar"><span style="width:${pct}%"></span></div>
+      <small>${wk}/${h.target} this week · 🔥 ${API.streak(h)} day streak</small></div>
+    <div class="actions">
+      <button data-act="edit-habit" data-id="${h.id}" aria-label="Edit">✏️</button>
+      <button data-act="del-habit" data-id="${h.id}" aria-label="Delete">🗑️</button></div>
+  </article>`;
 }
-function resetGoalForm() {
-  editingGoal = null;
-  $('#goalForm').reset();
-  $('#goalBtn').textContent = 'Add goal';
-  $('#goalCancel').hidden = true;
+
+function deadlineText(iso) {
+  const left = Math.ceil((new Date(iso + "T00:00") - new Date().setHours(0, 0, 0, 0)) / 864e5);
+  return left < 0 ? `Overdue by ${-left}d` : left === 0 ? "Due today" : `${left} days left`;
 }
 
-$('#habitForm').addEventListener('submit', e => {
+function goalCard(g) {
+  return `<article class="card goal">
+    <div class="goal-head"><div><h4>${esc(g.title)}</h4>
+      <span class="tag">${esc(g.category)}</span> <small>${deadlineText(g.deadline)}</small></div>
+      <div class="actions">
+        <button data-act="edit-goal" data-id="${g.id}" aria-label="Edit">✏️</button>
+        <button data-act="del-goal" data-id="${g.id}" aria-label="Delete">🗑️</button></div></div>
+    <div class="bar"><span style="width:${g.progress}%"></span></div>
+    <input type="range" min="0" max="100" step="5" value="${g.progress}" data-act="progress" data-id="${g.id}">
+    <small><b>${g.progress}%</b> complete</small>
+  </article>`;
+}
+
+function render() {
+  const loggedIn = !!data;
+  $("#appView").hidden = $("#logoutBtn").hidden = $("#themeBtn").hidden = !loggedIn;
+  $("#authView").hidden = loggedIn;
+  if (!loggedIn) {
+    document.querySelectorAll("dialog[open]").forEach(d => d.close());
+    return;
+  }
+  const { total, done, pct } = API.todayStats();
+  const hr = new Date().getHours();
+  $("#dateLabel").textContent = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+  $("#greeting").textContent = hr < 12 ? "Good morning ☀️" : hr < 18 ? "Good afternoon 🌿" : "Good evening 🌙";
+  $("#dayBar").style.width = pct + "%";
+  $("#dayPct").textContent = pct + "%";
+  $("#daySub").textContent = total ? `${done} of ${total} habits completed today` : "Add your first habit to get started";
+  $("#statStreak").textContent = Math.max(0, ...data.habits.map(h => API.streak(h)));
+  $("#statWeek").textContent = data.habits.reduce((n, h) => n + API.weekCount(h), 0);
+  $("#statGoals").textContent = data.goals.filter(g => g.progress < 100).length;
+  $("#habitList").innerHTML = data.habits.map(habitCard).join("") || `<p class="card empty">No habits yet 🌱</p>`;
+  $("#goalList").innerHTML = data.goals.map(goalCard).join("") || `<p class="card empty">No goals yet 🎯</p>`;
+  document.documentElement.dataset.theme = data.theme;
+  $("#themeBtn").textContent = data.theme === "dark" ? "☀️" : "🌙";
+}
+
+/* Dialogs */
+function openHabit(h) {
+  editingId = h ? h.id : null;
+  $("#habitTitle").textContent = h ? "Edit habit" : "New habit";
+  $("#habitName").value = h ? h.name : "";
+  $("#habitTarget").value = h ? h.target : 7;
+  $("#habitDialog").showModal();
+}
+function openGoal(g) {
+  editingId = g ? g.id : null;
+  $("#goalTitleHead").textContent = g ? "Edit goal" : "New goal";
+  $("#goalTitle").value = g ? g.title : "";
+  $("#goalCategory").value = g ? g.category : "Health";
+  $("#goalDeadline").value = g ? g.deadline : "";
+  $("#goalDialog").showModal();
+}
+
+/* Events (delegation: one listener handles every button) */
+document.addEventListener("click", e => {
+  if (e.target.matches("[data-close]")) e.target.closest("dialog").close();
+  const el = e.target.closest("[data-act]");
+  if (!el) return;
+  const id = el.dataset.id;
+  switch (el.dataset.act) {
+    case "toggle": attempt(() => API.toggleHabit(id)); break;
+    case "edit-habit": openHabit(data.habits.find(h => h.id === id)); break;
+    case "del-habit": if (confirm("Delete this habit?")) attempt(() => API.deleteHabit(id)); break;
+    case "edit-goal": openGoal(data.goals.find(g => g.id === id)); break;
+    case "del-goal": if (confirm("Delete this goal?")) attempt(() => API.deleteGoal(id)); break;
+  }
+});
+document.addEventListener("input", e => { // live label while dragging
+  if (e.target.dataset.act === "progress") {
+    dragging = true;
+    const c = e.target.closest(".goal");
+    c.querySelector(".bar span").style.width = e.target.value + "%";
+    c.querySelector("small b").textContent = e.target.value + "%";
+  }
+});
+document.addEventListener("change", e => { // save when released
+  if (e.target.dataset.act === "progress") {
+    dragging = false;
+    attempt(() => API.setProgress(e.target.dataset.id, e.target.value));
+  }
+});
+$("#addHabit").onclick = () => openHabit();
+$("#addGoal").onclick = () => openGoal();
+$("#habitForm").onsubmit = async e => {
   e.preventDefault();
-  const name = $('#habitName').value.trim();
+  const name = $("#habitName").value.trim(), t = $("#habitTarget").value;
   if (!name) return;
-  if (editingHabit) state.habits.find(h => h.id === editingHabit).name = name;
-  else state.habits.push({ id: uid(), name, log: {} });
-  resetHabitForm(); save(); render();
-});
-
-$('#goalForm').addEventListener('submit', e => {
+  $("#habitDialog").close();
+  const ok = await attempt(() => editingId ? API.updateHabit(editingId, name, t) : API.addHabit(name, t));
+  if (!ok && data) $("#habitDialog").showModal(); // keep what was typed
+};
+$("#goalForm").onsubmit = async e => {
   e.preventDefault();
-  const data = { title: $('#goalTitle').value.trim(), category: $('#goalCat').value.trim(), deadline: $('#goalDate').value };
-  if (!data.title || !data.category || !data.deadline) return;
-  if (editingGoal) Object.assign(state.goals.find(g => g.id === editingGoal), data);
-  else state.goals.push({ id: uid(), progress: 0, ...data });
-  resetGoalForm(); save(); render();
-});
+  const title = $("#goalTitle").value.trim(), cat = $("#goalCategory").value, dl = $("#goalDeadline").value;
+  if (!title) return;
+  $("#goalDialog").close();
+  const ok = await attempt(() => editingId ? API.updateGoal(editingId, title, cat, dl) : API.addGoal(title, cat, dl));
+  if (!ok && data) $("#goalDialog").showModal(); // keep what was typed
+};
+$("#themeBtn").onclick = () => attempt(() => API.setTheme(data.theme === "dark" ? "light" : "dark"));
 
-$('#habitCancel').addEventListener('click', resetHabitForm);
-$('#goalCancel').addEventListener('click', resetGoalForm);
+/* Login and sign up */
+$("#authSwitch").onclick = () => {
+  signingUp = !signingUp;
+  $("#authTitle").textContent = $("#authSubmit").textContent = signingUp ? "Create account" : "Log in";
+  $("#authSwitch").textContent = signingUp ? "Already have an account? Log in" : "New here? Create an account";
+  $("#authPassword").autocomplete = signingUp ? "new-password" : "current-password";
+  notice();
+};
+$("#authForm").onsubmit = async e => {
+  e.preventDefault();
+  const email = $("#authEmail").value, password = $("#authPassword").value;
+  $("#authSubmit").disabled = true;
+  if (await attempt(() => signingUp ? API.signup(email, password) : API.login(email, password))) $("#authForm").reset();
+  $("#authSubmit").disabled = false;
+};
+$("#logoutBtn").onclick = () => attempt(API.logout);
 
-/* ========== 5. Clicks (one listener handles every button) ========== */
-document.addEventListener('click', e => {
-  const btn = e.target.closest('button[data-act]');
-  if (!btn) return;
-  const { act, id, day } = btn.dataset;
-
-  if (act === 'toggle') {
-    const h = state.habits.find(x => x.id === id);
-    if (h.log[day]) delete h.log[day]; else h.log[day] = true;
-  } else if (act === 'edit-habit') {
-    editingHabit = id;
-    $('#habitName').value = state.habits.find(h => h.id === id).name;
-    $('#habitBtn').textContent = 'Save changes';
-    $('#habitCancel').hidden = false;
-    $('#habitName').focus();
-    return;
-  } else if (act === 'del-habit') {
-    if (!confirm('Delete this habit and its history?')) return;
-    state.habits = state.habits.filter(h => h.id !== id);
-  } else if (act === 'edit-goal') {
-    const g = state.goals.find(x => x.id === id);
-    editingGoal = id;
-    $('#goalTitle').value = g.title; $('#goalCat').value = g.category; $('#goalDate').value = g.deadline;
-    $('#goalBtn').textContent = 'Save changes';
-    $('#goalCancel').hidden = false;
-    $('#goalTitle').focus();
-    return;
-  } else if (act === 'del-goal') {
-    if (!confirm('Delete this goal?')) return;
-    state.goals = state.goals.filter(g => g.id !== id);
-  } else return;
-
-  save(); render();
-});
-
-// Goal sliders: update live while dragging without rebuilding the list
-document.addEventListener('input', e => {
-  if (e.target.dataset.act !== 'progress') return;
-  const li = e.target.closest('.goal');
-  const g = state.goals.find(x => x.id === li.dataset.id);
-  g.progress = Number(e.target.value);
-  li.querySelector('.bar span').style.width = g.progress + '%';
-  li.querySelector('.gpct').textContent = g.progress + '%';
-  li.querySelector('.due').innerHTML = dueText(g);
-  save(); renderDashboard();
-});
-
-/* ========== 6. Dark mode ========== */
-function applyTheme() {
-  const dark = state.theme ? state.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+/* Pick up changes made on other devices */
+let busy = false;
+async function refresh() {
+  if (!data || busy || dragging || document.hidden || document.querySelector("dialog[open]")) return;
+  busy = true;
+  const before = latest;
+  try { await API.load(); } catch { /* offline for a moment: keep showing what we have */ }
+  busy = false;
+  if (latest === before + 1 && !dragging && !document.querySelector("dialog[open]")) render();
 }
-$('#themeBtn').addEventListener('click', () => {
-  state.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-  applyTheme(); save();
-});
+setInterval(refresh, 10000);
+document.addEventListener("visibilitychange", refresh);
 
-/* ========== 7. Start ========== */
-applyTheme();
-render();
+// Start: show the app if already logged in, otherwise the login form.
+API.load().then(() => notice(), e => notice(e.message)).then(render);
