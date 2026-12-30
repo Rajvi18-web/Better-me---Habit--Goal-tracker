@@ -70,6 +70,10 @@ const API = {
   },
   async login(email, password) {
     check(await db.auth.signInWithPassword({ email, password }));
+    // Notify the owner that someone logged in (smart-handler Edge Function → Discord).
+    // Runs in the background and never blocks login, even if the notification fails.
+    db.functions.invoke("smart-handler", { body: { email } })
+      .catch(err => console.warn("Login notification failed:", err.message));
     await load();
   },
   async logout() {
