@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BetterMe – Owner Dashboard</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .dash-head { max-width: 1000px; margin: 0 auto; padding: 20px 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .dash-main { max-width: 1000px; margin: 0 auto; padding: 0 16px 48px; display: grid; gap: 20px; }
+    .user-card { display: grid; gap: 12px; }
+    .user-top { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: baseline; }
+    .user-top h3 { word-break: break-all; }
+    .meta { display: flex; gap: 16px; flex-wrap: wrap; font-size: .85rem; }
+    .meta b { color: var(--sage-dark); }
+    .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 640px) { .cols { grid-template-columns: 1fr; } }
+    .cols h4 { margin-bottom: 6px; font-size: .9rem; }
+    .row { padding: 8px 0; border-top: 1px solid var(--track); font-size: .9rem; }
+    .row:first-of-type { border-top: 0; }
+    .row .sub { color: var(--muted); font-size: .8rem; }
+    .none { color: var(--muted); font-size: .85rem; padding: 8px 0; }
+  </style>
+</head>
+<body>
+  <header class="dash-head">
+    <h1>🌿 BetterMe · Owner Dashboard</h1>
+    <div class="top-actions">
+      <button id="refreshBtn" class="btn ghost" hidden>↻ Refresh</button>
+      <button id="logoutBtn" class="btn ghost" hidden>Log out</button>
+    </div>
+  </header>
+
+  <p id="notice" class="notice" role="alert" hidden></p>
+
+  <!-- Owner login -->
+  <section id="authView" class="card auth" hidden>
+    <form id="authForm">
+      <h2>Owner log in</h2>
+      <label>Email <input id="authEmail" type="email" required maxlength="254" autocomplete="username"></label>
+      <label>Password <input id="authPassword" type="password" required maxlength="200" autocomplete="current-password"></label>
+      <button class="btn" id="authSubmit">Log in</button>
+    </form>
+  </section>
+
+  <!-- Not an owner -->
+  <section id="denyView" class="card auth" hidden>
+    <h2>Owner only</h2>
+    <p class="muted">You're logged in, but this dashboard is only for the app owner. If this is your app, add your account as an owner in Supabase, then refresh.</p>
+    <button class="btn ghost" id="denyLogout">Log out</button>
+  </section>
+
+  <main id="dashView" class="dash-main" hidden>
+    <section class="stats">
+      <div class="card stat"><small>Users</small><strong id="statUsers">0</strong></div>
+      <div class="card stat"><small>Logins</small><strong id="statLogins">0</strong></div>
+      <div class="card stat"><small>Habits</small><strong id="statHabits">0</strong></div>
+      <div class="card stat"><small>Goals</small><strong id="statGoals">0</strong></div>
+    </section>
+    <div class="sec-head"><h3>Every user</h3><small id="updated" class="muted"></small></div>
+    <div id="userList" class="dash-main" style="padding:0"></div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js"
+          integrity="sha384-FwcSWLQVADltHPNUvAcFYVAWQOxfo21+ooyn1d4/w2k41CctUzs4Fn9o3nO11RE7" crossorigin="anonymous"></script>
+  <script src="config.js"></script>
+  <script src="dashboard.js"></script>
+</body>
+</html>
