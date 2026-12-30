@@ -71,3 +71,13 @@ drop policy if exists "owner reads goals" on public.goals;
 create policy "owner reads goals" on public.goals for select to authenticated using (public.is_admin());
 drop policy if exists "owner reads habit_days" on public.habit_days;
 create policy "owner reads habit_days" on public.habit_days for select to authenticated using (public.is_admin());
+
+-- =====================================================================
+--  ⬇  THE ONLY LINE YOU CHANGE  ⬇
+--  Put YOUR app login email between the quotes below, then press Run.
+--  (This makes that account the owner who can see the dashboard.)
+insert into public.admins (user_id)
+select id from auth.users
+where email = 'CHANGE-THIS-TO-YOUR-EMAIL'
+on conflict do nothing;
+-- =====================================================================
